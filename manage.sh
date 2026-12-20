@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Configuration
+REGISTRY_USER="${DOCKER_USER:-YOUR_DOCKERHUB_USER}"
+IMAGE_NAME="docker-mysqld-alpine"
+TAG="${IMAGE_TAG:-latest}"
+FULL_IMAGE="${REGISTRY_USER}/${IMAGE_NAME}:${TAG}"
+CONTAINER_NAME="mysqld-alpine"
+
+usage() {
+    cat <<EOF
+Usage: $0 <command>
+
+Commands:
+  build     Build the ${FULL_IMAGE} Docker image locally
+  publish   Build and push ${FULL_IMAGE} to the registry
+  run       Run ${FULL_IMAGE} locally with default dev credentials
+
+Environment Overrides:
+  DOCKER_USER   Registry username/namespace (default: ${REGISTRY_USER})
+  IMAGE_TAG     Image tag (default: ${TAG})
+EOF
+    exit 1
+}
+
+build_image() {
+    echo "Building ${FULL_IMAGE}..."
+    docker build -t "${FULL_IMAGE}" -t "${IMAGE_NAME}:${TAG}" .
+}
+
+publish_image() {
+    if [ "${REGISTRY_USER}" = "YOUR_DOCKERHUB_USER" ]; then
+        echo "Error: Set DOCKER_USER or update REGISTRY_USER in $0 before publishing."
+        exit 1
+    fi
+    build_image
+    echo "Pushing ${FULL_IMAGE}..."
+    docker push "${FULL_IMAGE}"
+}
+
+run_container() {
+    echo "Starting ${CONTAINER_NAME} from ${IMAGE_NAME}:${TAG}..."
+    docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
+
+    docker run -d \
+        --name "${CONTAINER_NAME}" \
+        -e MYSQL_ROOT_PASSWORD=supersecret \
+        -e MYSQL_DATABASE=myapp \
+        -e MYSQL_USER=appuser \
+        -e MYSQL_PASSWORD=apppassword \
+        -v mysqld_alpine_data:/var/lib/mysql \
+        -p 3306:3306 \
+        "${IMAGE_NAME}:${TAG}"
+
+    echo "Container '${CONTAINER_NAME}' is running on port 3306."
+}
+
+case "${1:-}" in
+    build|-b|--build)
+        build_image
+        ;;
+    publish|-p|--publish)
+        publish_image
+        ;;
+    run|-r|--run)
+        run_container
+        ;;
+    *)
+        usage
+        ;;
+esac
