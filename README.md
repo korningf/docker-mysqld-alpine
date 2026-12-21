@@ -37,7 +37,7 @@ docker run -d \
 
 ### Using Docker Compose (with Secrets)
 
-Deploy using the included [docker-comppose.yml](docker-comppose.yml):
+Deploy using the included [docker-compose.yml](docker-compose.yml):
 
 
 ### Using Kubernetes (`StatefulSet` + PVC + Optional `ConfigMap`)
