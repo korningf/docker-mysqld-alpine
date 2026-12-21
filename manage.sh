@@ -7,6 +7,7 @@ IMAGE_NAME="docker-mysqld-alpine"
 TAG="${IMAGE_TAG:-latest}"
 FULL_IMAGE="${REGISTRY_USER}/${IMAGE_NAME}:${TAG}"
 CONTAINER_NAME="mysqld-alpine"
+VOLUME_NAME="mysql-data"
 
 usage() {
     cat <<EOF
@@ -16,6 +17,7 @@ Commands:
   build     Build the ${FULL_IMAGE} Docker image locally
   publish   Build and push ${FULL_IMAGE} to the registry
   run       Run ${FULL_IMAGE} locally with default dev credentials
+  reset     Stop/remove ${CONTAINER_NAME} and delete ${VOLUME_NAME} volume
 
 Environment Overrides:
   DOCKER_USER   Registry username/namespace (default: ${REGISTRY_USER})
@@ -43,7 +45,7 @@ run_container() {
     echo "Starting ${CONTAINER_NAME} from ${IMAGE_NAME}:${TAG}..."
     docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
 
-    local volume_args=(-v mysqld_alpine_data:/var/lib/mysql)
+    local volume_args=(-v "${VOLUME_NAME}:/var/lib/mysql")
     if [ -d "$(pwd)/mysql-initdb.d" ]; then
         echo "Mounting $(pwd)/mysql-initdb.d..."
         volume_args+=(-v "$(pwd)/mysql-initdb.d:/var/lib/mysql-initdb.d")
@@ -62,6 +64,18 @@ run_container() {
     echo "Container '${CONTAINER_NAME}' is running on port 3306."
 }
 
+reset_environment() {
+    echo "Removing container '${CONTAINER_NAME}'..."
+    docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
+
+    if docker volume inspect "${VOLUME_NAME}" >/dev/null 2>&1; then
+        echo "Removing volume '${VOLUME_NAME}'..."
+        docker volume rm "${VOLUME_NAME}"
+    else
+        echo "Volume '${VOLUME_NAME}' does not exist; skipping."
+    fi
+}
+
 case "${1:-}" in
     build|-b|--build)
         build_image
@@ -71,6 +85,9 @@ case "${1:-}" in
         ;;
     run|-r|--run)
         run_container
+        ;;
+    reset|--reset)
+        reset_environment
         ;;
     *)
         usage
