@@ -42,6 +42,7 @@ publish_image() {
 run_container() {
     echo "Starting ${CONTAINER_NAME} from ${IMAGE_NAME}:${TAG}..."
     docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
+    mkdir -p ./initdb.d
 
     docker run -d \
         --name "${CONTAINER_NAME}" \
@@ -50,6 +51,7 @@ run_container() {
         -e MYSQL_USER=appuser \
         -e MYSQL_PASSWORD=apppassword \
         -v mysqld_alpine_data:/var/lib/mysql \
+        -v "$(pwd)/initdb.d:/var/lib/mysql-initdb.d" \
         -p 3306:3306 \
         "${IMAGE_NAME}:${TAG}"
 
