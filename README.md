@@ -21,54 +21,6 @@ chmod +x entrypoint.sh manage.sh
 DOCKER_USER=youruser IMAGE_TAG=1.0.0 ./manage.sh publish
 ```
 
-### Using Docker Compose (with Secrets)
-```yaml
-services:
-  db:
-    image: docker-mysqld-alpine:latest
-    container_name: mysqld-alpine
-    restart: unless-stopped
-    ports:
-      - "3306:3306"
-    environment:
-      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
-      MYSQL_DATABASE: myapp
-      MYSQL_USER: appuser
-      MYSQL_PASSWORD_FILE: /run/secrets/db_user_password
-    secrets:
-      - db_root_password
-      - db_user_password
-    volumes:
-      - mysql-data:/var/lib/mysql
-      - ./mysql-initdb.d:/var/lib/mysql-initdb.d
-    healthcheck:
-      test: ["CMD-SHELL", "mariadb-admin ping -h localhost -uroot -p\"(cat MYSQL_ROOT_PASSWORD_FILE)\""]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-
-secrets:
-  db_root_password:
-    file: ./secrets/root_password.txt
-  db_user_password:
-    file: ./secrets/user_password.txt
-
-volumes:
-  mysql-data:
-    name: mysql-data
-```
-
-### Using Kubernetes (`StatefulSet` + PVC + Optional `ConfigMap`)
-Deploy using the included `k8s-statefulset.yaml`:
-
-```bash
-kubectl apply -f k8s-statefulset.yaml
-```
-
-* **Secrets:** Mounted read-only at `/run/secrets/mariadb` and read via `MYSQL_ROOT_PASSWORD_FILE` and `MYSQL_PASSWORD_FILE`.
-* **Persistent Storage:** Dynamically provisioned via `volumeClaimTemplates` as `mysql-data` (`10Gi`, `ReadWriteOnce`) with `fsGroup: 101` so Alpine's `mysql` user/group can write to block storage.
-* **Conditional Init Scripts:** The `mariadb-initdb` `ConfigMap` volume uses `optional: true`. If you omit the `ConfigMap` from your cluster, the Pod still starts cleanly; if you create it (`kubectl create configmap mariadb-initdb --from-file=./mysql-initdb.d/`), its files are mounted to `/var/lib/mysql-initdb.d` and executed on first boot.
 
 ### Using `docker run`
 ```bash
@@ -82,6 +34,25 @@ docker run -d \
   -p 3306:3306 \
   docker-mysqld-alpine:latest
 ```
+
+### Using Docker Compose (with Secrets)
+
+Deploy using the included [docker-comppose.yaml](docker-comppose.yaml):
+
+
+### Using Kubernetes (`StatefulSet` + PVC + Optional `ConfigMap`)
+
+
+Deploy using the included [kubernetes-statefulset.yaml](kubernetes-statefulset.yaml):
+
+```bash
+kubectl apply -f k8s-statefulset.yaml
+```
+
+* **Secrets:** Mounted read-only at `/run/secrets/mariadb` and read via `MYSQL_ROOT_PASSWORD_FILE` and `MYSQL_PASSWORD_FILE`.
+* **Persistent Storage:** Dynamically provisioned via `volumeClaimTemplates` as `mysql-data` (`10Gi`, `ReadWriteOnce`) with `fsGroup: 101` so Alpine's `mysql` user/group can write to block storage.
+* **Conditional Init Scripts:** The `mariadb-initdb` `ConfigMap` volume uses `optional: true`. If you omit the `ConfigMap` from your cluster, the Pod still starts cleanly; if you create it (`kubectl create configmap mariadb-initdb --from-file=./mysql-initdb.d/`), its files are mounted to `/var/lib/mysql-initdb.d` and executed on first boot.
+
 
 ## Environment Variables & Secrets
 
