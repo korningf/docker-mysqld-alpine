@@ -21,7 +21,7 @@ if [ ! -d "/var/lib/mysql/mysql" ]; then
     echo "Initializing MariaDB data directory..."
     mariadb-install-db --user=mysql --datadir=/var/lib/mysql > /dev/null
 
-    # Start temporary local-only server to configure users and database
+    # Start temporary local-only server to configure users, database, and init scripts
     mariadbd --user=mysql --datadir=/var/lib/mysql --skip-networking &
     pid="$!"
 
@@ -55,6 +55,33 @@ EOSQL
             FLUSH PRIVILEGES;
 EOSQL
     fi
+
+    # Execute initialization scripts in /docker-entrypoint-initdb.d
+    for f in /docker-entrypoint-initdb.d/*; do
+        [ -e "$f" ] || continue
+        case "$f" in
+            *.sh)
+                if [ -x "$f" ]; then
+                    echo "Running init script: $f"
+                    "$f"
+                else
+                    echo "Sourcing init script: $f"
+                    . "$f"
+                fi
+                ;;
+            *.sql)
+                echo "Importing SQL file: $f"
+                mariadb -u root -p"${ROOT_PW}" ${DB_NAME:+"$DB_NAME"} < "$f"
+                ;;
+            *.sql.gz)
+                echo "Importing compressed SQL file: $f"
+                gunzip -c "$f" | mariadb -u root -p"${ROOT_PW}" ${DB_NAME:+"$DB_NAME"}
+                ;;
+            *)
+                echo "Ignoring unrecognized file: $f"
+                ;;
+        esac
+    done
 
     mariadb-admin -u root -p"${ROOT_PW}" shutdown
     wait "$pid"
