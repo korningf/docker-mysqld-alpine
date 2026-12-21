@@ -56,8 +56,8 @@ EOSQL
 EOSQL
     fi
 
-    # Execute initialization scripts in /var/lib/mysql-init.d
-    for f in /var/lib/mysql-init.d/*; do
+    # Execute initialization scripts in /var/lib/mysql-initdb.d
+    for f in /var/lib/mysql-initdb.d/*; do
         [ -e "$f" ] || continue
         case "$f" in
             *.sh)
