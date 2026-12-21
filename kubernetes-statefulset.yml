@@ -7,6 +7,19 @@ stringData:
   root-password: "supersecret"
   user-password: "apppassword"
 ---
+# Optional: Create this ConfigMap if you want first-boot init scripts to run
+# kubectl create configmap mariadb-initdb --from-file=./mysql-initdb.d/
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mariadb-initdb
+data:
+  01-init.sql: |
+    CREATE TABLE IF NOT EXISTS healthcheck (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -60,6 +73,9 @@ spec:
             - name: mariadb-secrets
               mountPath: /run/secrets/mariadb
               readOnly: true
+            - name: mariadb-initdb
+              mountPath: /var/lib/mysql-initdb.d
+              readOnly: true
           livenessProbe:
             exec:
               command:
@@ -80,6 +96,10 @@ spec:
         - name: mariadb-secrets
           secret:
             secretName: mariadb-secrets
+        - name: mariadb-initdb
+          configMap:
+            name: mariadb-initdb
+            optional: true # Pod still starts cleanly even if the ConfigMap is not created
   volumeClaimTemplates:
     - metadata:
         name: mysql-data
