@@ -56,8 +56,8 @@ EOSQL
 EOSQL
     fi
 
-    # Execute initialization scripts in /docker-entrypoint-initdb.d
-    for f in /docker-entrypoint-initdb.d/*; do
+    # Execute initialization scripts in /var/lib/mysql-init.d
+    for f in /var/lib/mysql-init.d/*; do
         [ -e "$f" ] || continue
         case "$f" in
             *.sh)
