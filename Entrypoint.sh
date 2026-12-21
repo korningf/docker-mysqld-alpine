@@ -1,25 +1,67 @@
 #!/bin/sh
 set -e
 
+# Helper to load values from <VAR>_FILE (Docker/Kubernetes Secrets) or <VAR>
+# Usage: file_env VAR_NAME [DEFAULT]
+file_env() {
+    var="$1"
+    file_var="${var}_FILE"
+    def="${2:-}"
+
+    eval "val=\${$var:-}"
+    eval "file_val=\${$file_var:-}"
+
+    if [ -n "$val" ] && [ -n "$file_val" ]; then
+        echo "Error: Both $var and $file_var are set (mutually exclusive)." >&2
+        exit 1
+    fi
+
+    if [ -n "$file_val" ]; then
+        if [ ! -r "$file_val" ]; then
+            echo "Error: Secret file '$file_val' (from $file_var) is not readable." >&2
+            exit 1
+        fi
+        val="$(cat "$file_val")"
+    elif [ -z "$val" ]; then
+        val="$def"
+    fi
+
+    export "$var"="$val"
+    unset "$file_var"
+}
+
+# Resolve both MARIADB_* and MYSQL_* variables (supporting *_FILE for each)
+file_env 'MARIADB_ROOT_PASSWORD'
+file_env 'MYSQL_ROOT_PASSWORD'
 ROOT_PW="${MARIADB_ROOT_PASSWORD:-$MYSQL_ROOT_PASSWORD}"
+
+file_env 'MARIADB_DATABASE'
+file_env 'MYSQL_DATABASE'
 DB_NAME="${MARIADB_DATABASE:-$MYSQL_DATABASE}"
+
+file_env 'MARIADB_USER'
+file_env 'MYSQL_USER'
 DB_USER="${MARIADB_USER:-$MYSQL_USER}"
+
+file_env 'MARIADB_PASSWORD'
+file_env 'MYSQL_PASSWORD'
 DB_PASS="${MARIADB_PASSWORD:-$MYSQL_PASSWORD}"
 
-# Initialize data directory if empty
+# Initialize data directory if system tables do not exist yet
 if [ ! -d "/var/lib/mysql/mysql" ]; then
     if [ -z "$ROOT_PW" ]; then
-        echo "Error: MARIADB_ROOT_PASSWORD or MYSQL_ROOT_PASSWORD must be set."
+        echo "Error: MARIADB_ROOT_PASSWORD(_FILE) or MYSQL_ROOT_PASSWORD(_FILE) must be set." >&2
         exit 1
     fi
 
     if [ -n "$DB_USER" ] && [ -z "$DB_PASS" ]; then
-        echo "Error: MARIADB_PASSWORD or MYSQL_PASSWORD must be set when specifying a user."
+        echo "Error: MARIADB_PASSWORD(_FILE) or MYSQL_PASSWORD(_FILE) must be set when specifying a user." >&2
         exit 1
     fi
 
     echo "Initializing MariaDB data directory..."
-    mariadb-install-db --user=mysql --datadir=/var/lib/mysql > /dev/null
+    # --skip-test-db keeps installs clean; --force ignores Kubernetes PVC 'lost+found' dirs
+    mariadb-install-db --user=mysql --datadir=/var/lib/mysql --skip-test-db --force > /dev/null
 
     # Start temporary local-only server to configure users, database, and init scripts
     mariadbd --user=mysql --datadir=/var/lib/mysql --skip-networking &
@@ -33,7 +75,7 @@ if [ ! -d "/var/lib/mysql/mysql" ]; then
     done
 
     if [ "$i" = 0 ]; then
-        echo "Error: MariaDB failed to start during initialization."
+        echo "Error: MariaDB failed to start during initialization." >&2
         exit 1
     fi
 
