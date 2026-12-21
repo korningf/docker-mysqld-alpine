@@ -42,7 +42,12 @@ publish_image() {
 run_container() {
     echo "Starting ${CONTAINER_NAME} from ${IMAGE_NAME}:${TAG}..."
     docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
-    mkdir -p ./initdb.d
+
+    local volume_args=(-v mysqld_alpine_data:/var/lib/mysql)
+    if [ -d "$(pwd)/mysql-initdb.d" ]; then
+        echo "Mounting $(pwd)/mysql-initdb.d..."
+        volume_args+=(-v "$(pwd)/mysql-initdb.d:/var/lib/mysql-initdb.d")
+    fi
 
     docker run -d \
         --name "${CONTAINER_NAME}" \
@@ -50,8 +55,7 @@ run_container() {
         -e MYSQL_DATABASE=myapp \
         -e MYSQL_USER=appuser \
         -e MYSQL_PASSWORD=apppassword \
-        -v mysqld_alpine_data:/var/lib/mysql \
-        -v "$(pwd)/initdb.d:/var/lib/mysql-initdb.d" \
+        "${volume_args[@]}" \
         -p 3306:3306 \
         "${IMAGE_NAME}:${TAG}"
 
