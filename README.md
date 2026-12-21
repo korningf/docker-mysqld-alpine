@@ -37,16 +37,16 @@ docker run -d \
 
 ### Using Docker Compose (with Secrets)
 
-Deploy using the included [docker-comppose.yaml](docker-comppose.yaml):
+Deploy using the included [docker-comppose.yml](docker-comppose.yml):
 
 
 ### Using Kubernetes (`StatefulSet` + PVC + Optional `ConfigMap`)
 
 
-Deploy using the included [kubernetes-statefulset.yaml](kubernetes-statefulset.yaml):
+Deploy using the included [kubernetes-statefulset.yml](kubernetes-statefulset.yml):
 
 ```bash
-kubectl apply -f k8s-statefulset.yaml
+kubectl apply -f k8s-statefulset.yml
 ```
 
 * **Secrets:** Mounted read-only at `/run/secrets/mariadb` and read via `MYSQL_ROOT_PASSWORD_FILE` and `MYSQL_PASSWORD_FILE`.
