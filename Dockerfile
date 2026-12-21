@@ -1,7 +1,7 @@
 FROM alpine:3.21
 
 RUN apk add --no-cache mariadb mariadb-client \
-    && mkdir -p /run/mysqld /var/lib/mysql \
+    && mkdir -p /run/mysqld /var/lib/mysql /docker-entrypoint-initdb.d \
     && chown -R mysql:mysql /run/mysqld /var/lib/mysql
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
