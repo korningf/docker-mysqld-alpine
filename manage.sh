@@ -2,12 +2,16 @@
 set -euo pipefail
 
 # Configuration
-REGISTRY_USER="${DOCKER_USER:-YOUR_DOCKERHUB_USER}"
+REGISTRY_USER="${DOCKER_USER:-korningf}"
+
 IMAGE_NAME="docker-mysqld-alpine"
 TAG="${IMAGE_TAG:-latest}"
 FULL_IMAGE="${REGISTRY_USER}/${IMAGE_NAME}:${TAG}"
+
 CONTAINER_NAME="mysqld-alpine"
 VOLUME_NAME="mysql-data"
+
+MYSQL_ROOT_PASSWORD="mysql-data"
 
 usage() {
     cat <<EOF
