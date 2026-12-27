@@ -160,7 +160,8 @@ if [ ! -d "$DATADIR/mysql" ]; then
 
     trap cleanup_tmp_db EXIT INT TERM
 
-    mariadbd --user=mysql --datadir="$DATADIR" --socket="$SOCKET" --skip-networking &
+    # Bypass grant checks during bootstrap so initial root credentials can be set reliably
+    mariadbd --user=mysql --datadir="$DATADIR" --socket="$SOCKET" --skip-networking --skip-grant-tables &
     pid="$!"
 
     ready=0
@@ -187,13 +188,14 @@ if [ ! -d "$DATADIR/mysql" ]; then
     if [ -n "$ROOT_PW" ]; then
         ROOT_PW_SQL="$(escape_sql_str "$ROOT_PW")"
         mariadb --socket="$SOCKET" -u root <<-EOSQL
+            SET PASSWORD FOR 'root'@'localhost' = PASSWORD('${ROOT_PW_SQL}');
             FLUSH PRIVILEGES;
-            ALTER USER 'root'@'localhost' IDENTIFIED BY '${ROOT_PW_SQL}';
 EOSQL
         if [ "$ROOT_HOST" != "localhost" ]; then
             mariadb --socket="$SOCKET" -u root <<-EOSQL
                 CREATE USER IF NOT EXISTS 'root'@'${ROOT_HOST_SQL}' IDENTIFIED BY '${ROOT_PW_SQL}';
                 GRANT ALL PRIVILEGES ON *.* TO 'root'@'${ROOT_HOST_SQL}' WITH GRANT OPTION;
+                FLUSH PRIVILEGES;
 EOSQL
         fi
     else
@@ -231,11 +233,12 @@ EOSQL
     fi
 
     run_init_dir "$INITDB_PRIMARY"
-    if [ "$(readlink -f "$INITDB_LEGACY" 2>/dev/null || echo "$INITDB_LEGACY")" != "$(readlink -f "$INITDB_PRIMARY" 2>/dev/null \vert{}\vert{} echo "$INITDB_PRIMARY")" ]; then
+    if [ "$(readlink -f "$INITDB_LEGACY" 2>/dev/null || echo "$INITDB_LEGACY")" != "$(readlink -f "$INITDB_PRIMARY" 2>/dev/null || echo "$INITDB_PRIMARY")" ]; then
         run_init_dir "$INITDB_LEGACY"
     fi
 
-    mariadb-admin --defaults-extra-file="$auth_cnf" shutdown
+    # Shut down the temporary --skip-grant-tables daemon before starting normal mode
+    mariadb-admin --socket="$SOCKET" -u root shutdown
     wait "$pid"
     unset pid
     cleanup_tmp_db
