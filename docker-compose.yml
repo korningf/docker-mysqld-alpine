@@ -15,13 +15,17 @@ services:
       - db_user_password
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./mysql-initdb.d:/var/lib/mysql-initdb.d
+      - ./mysql-initdb.d:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD-SHELL", "mariadb-admin ping -h localhost -uroot -p\"(cat MYSQL_ROOT_PASSWORD_FILE)\""]
+      test:
+        [
+          "CMD-SHELL",
+          'pw="$(tr -d "\r\n" < "$MYSQL_ROOT_PASSWORD_FILE")" && MYSQL_PWD="$pw" mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot ping --silent'
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 30s
 
 secrets:
   db_root_password:
