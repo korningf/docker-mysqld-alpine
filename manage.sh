@@ -6,6 +6,7 @@ REGISTRY_USER="${DOCKER_USER:-korningf}"
 IMAGE_NAME="docker-mysqld-alpine"
 TAG="${IMAGE_TAG:-latest}"
 FULL_IMAGE="${REGISTRY_USER}/${IMAGE_NAME}:${TAG}"
+LOCAL_IMAGE="${IMAGE_NAME}:${TAG}"
 
 CONTAINER_NAME="mysqld-alpine"
 VOLUME_NAME="mysql-data"
@@ -21,6 +22,7 @@ Commands:
   publish   Build and push ${FULL_IMAGE} to the registry
   run       Run ${FULL_IMAGE} locally with default dev credentials
   reset     Stop/remove ${CONTAINER_NAME} and delete ${VOLUME_NAME} volume
+  clean     Remove loaded ${FULL_IMAGE} (and local alias) and prune unused image layers
 
 Environment Overrides:
   DOCKER_USER   Registry username/namespace (default: ${REGISTRY_USER})
@@ -86,6 +88,23 @@ reset_environment() {
     fi
 }
 
+clean_images() {
+    echo "Stopping/removing container '${CONTAINER_NAME}' if present..."
+    docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
+
+    for img in "${FULL_IMAGE}" "${LOCAL_IMAGE}"; do
+        if docker image inspect "${img}" >/dev/null 2>&1; then
+            echo "Removing image '${img}'..."
+            docker rmi -f "${img}"
+        else
+            echo "Image '${img}' not loaded; skipping."
+        fi
+    done
+
+    echo "Pruning dangling/unused Docker images..."
+    docker image prune -f
+}
+
 case "${1:-}" in
     build|-b|--build)
         build_image
@@ -98,6 +117,9 @@ case "${1:-}" in
         ;;
     reset|--reset)
         reset_environment
+        ;;
+    clean|-c|--clean)
+        clean_images
         ;;
     *)
         usage
