@@ -1,33 +1,71 @@
 services:
   db:
-    image: korningf/docker-mysqld-alpine:latest
-    container_name: mariadb
-    restart: unless-stopped
+    image: ${DOCKER_USER:-korningf}/docker-mysqld-alpine:${IMAGE_TAG:-latest}
+    container_name: ${CONTAINER_NAME:-mariadb}
+    hostname: mysql-0
     environment:
+      POD_NAME: mysql-0
+      SOCKET: /run/mysqld/mysqld.sock
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-appdb}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
       MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
-      MYSQL_DATABASE: appdb
-      MYSQL_USER: appuser
       MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
-    secrets:
-      - mysql_root_password
-      - mysql_password
+    command:
+      - --server-id=1
+      - --log-bin=mariadb-bin
+      - --binlog-format=ROW
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-3306}:3306"
     volumes:
-      - mysql_data:/var/lib/mysql
-      - ./initdb.d:/docker-entrypoint-initdb.d:ro
+      - mysql-data:/var/lib/mysql
+      - ./logs/mariadb:/var/log/mysql
+      - ./secrets/mysql_root_password.txt:/run/secrets/mysql_root_password:ro
+      - ./secrets/mysql_password.txt:/run/secrets/mysql_password:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
     healthcheck:
       test: ["CMD", "mariadb-admin", "--socket=/run/mysqld/mysqld.sock", "ping", "--silent"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
-secrets:
-  mysql_root_password:
-    file: ./secrets/mysql_root_password.txt
-  mysql_password:
-    file: ./secrets/mysql_password.txt
+  replica:
+    profiles: ["cluster"]
+    image: ${DOCKER_USER:-korningf}/docker-mysqld-alpine:${IMAGE_TAG:-latest}
+    container_name: mariadb-replica-1
+    hostname: mysql-1
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POD_NAME: mysql-1
+      SOCKET: /run/mysqld/mysqld.sock
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-appdb}
+      MYSQL_USER: ${MYSQL_USER:-appuser}
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+    command:
+      - --server-id=2
+      - --relay-log=mariadb-relay-bin
+    volumes:
+      - mysql-replica-1-data:/var/lib/mysql
+      - ./logs/mariadb-replica-1:/var/log/mysql
+      - ./secrets/mysql_root_password.txt:/run/secrets/mysql_root_password:ro
+      - ./secrets/mysql_password.txt:/run/secrets/mysql_password:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "--socket=/run/mysqld/mysqld.sock", "ping", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
 volumes:
-  mysql_data:
+  mysql-data:
+  mysql-replica-1-data:
