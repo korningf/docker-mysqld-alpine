@@ -84,7 +84,7 @@ Migrate:
   alter         todo
   drain         todo
   load          todo (db load)
-  save          toto (db unload)
+  save          todo (db unload)
   scale         todo  
   
 Monitor:
