@@ -21,7 +21,7 @@ file_env() {
             echo "Error: Secret file '$file_val' (from $file_var) is not readable." >&2
             exit 1
         fi
-        # Trim at most one trailing CR/LF (common in K8s/Docker secret mounts)
+        # Strip CR and at most one trailing LF (common in K8s/Docker secret mounts)
         val="$(tr -d '\r' < "$file_val")"
         val="${val%
 }"
@@ -29,7 +29,7 @@ file_env() {
         val="$def"
     fi
 
-    eval "export $var=\$val"
+    export "$var=$val"
     unset "$file_var"
 }
 
@@ -66,7 +66,6 @@ DATADIR="/var/lib/mysql"
 INITDB_PRIMARY="/docker-entrypoint-initdb.d"
 INITDB_LEGACY="/var/lib/mysql-initdb.d"
 
-# Preserve compatibility symlinks for mysql-data and mysql-initdb.d
 ensure_compat_symlinks() {
     mkdir -p "$DATADIR" "$INITDB_PRIMARY"
 
@@ -79,7 +78,6 @@ ensure_compat_symlinks() {
     fi
 }
 
-# Resolve socket from MariaDB config/defaults if not explicitly overridden
 if [ -z "${SOCKET:-}" ]; then
     SOCKET="$(mariadbd --help --verbose 2>/dev/null | awk '$1 == "socket" {print $2; exit}')"
     SOCKET="${SOCKET:-/run/mysqld/mysqld.sock}"
@@ -144,7 +142,11 @@ if [ ! -d "$DATADIR/mysql" ]; then
     fi
 
     if [ "$RANDOM_ROOT" = "1" ] && [ -z "$ROOT_PW" ]; then
-        ROOT_PW="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+        if command -v od >/dev/null 2>&1; then
+            ROOT_PW="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+        else
+            ROOT_PW="$(head -c 24 /dev/urandom | base64 | tr -d '/+=\n')"
+        fi
         echo "Generated random MariaDB root password: $ROOT_PW"
     fi
 
@@ -228,9 +230,8 @@ EOSQL
         mariadb --defaults-extra-file="$auth_cnf" -e "FLUSH PRIVILEGES;"
     fi
 
-    # Run standard initdb directory first, then legacy symlinked path if distinct
     run_init_dir "$INITDB_PRIMARY"
-    if [ "$(readlink -f "$INITDB_LEGACY" 2>/dev/null || echo "$INITDB_LEGACY")" != "$(readlink -f "$INITDB_PRIMARY" 2>/dev/null || echo "$INITDB_PRIMARY")" ]; then
+    if [ "$(readlink -f "$INITDB_LEGACY" 2>/dev/null || echo "$INITDB_LEGACY")" != "$(readlink -f "$INITDB_PRIMARY" 2>/dev/null \vert{}\vert{} echo "$INITDB_PRIMARY")" ]; then
         run_init_dir "$INITDB_LEGACY"
     fi
 
@@ -242,7 +243,6 @@ EOSQL
     echo "MariaDB initialization complete."
 fi
 
-# Scrub sensitive password variables from final daemon environment
 unset MARIADB_ROOT_PASSWORD MYSQL_ROOT_PASSWORD MARIADB_PASSWORD MYSQL_PASSWORD ROOT_PW DB_PASS
 
 exec mariadbd --user=mysql --datadir="$DATADIR" --socket="$SOCKET" --bind-address=0.0.0.0
