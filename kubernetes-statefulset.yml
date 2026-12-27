@@ -7,8 +7,6 @@ stringData:
   root-password: "supersecret"
   user-password: "apppassword"
 ---
-# Optional: Create this ConfigMap if you want first-boot init scripts to run
-# kubectl create configmap mysql-initdb --from-file=./mysql-initdb.d/
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -27,12 +25,13 @@ metadata:
   labels:
     app: mysqld-alpine
 spec:
-  ports:
-    - port: 3306
-      name: mysql
   clusterIP: None
   selector:
     app: mysqld-alpine
+  ports:
+    - name: mysql
+      port: 3306
+      targetPort: mysql
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -50,14 +49,14 @@ spec:
         app: mysqld-alpine
     spec:
       securityContext:
-        fsGroup: 101 # Ensures mounted PVCs are writable by Alpine's 'mysql' group (GID 101)
+        fsGroup: 101
       containers:
         - name: mariadb
           image: docker-mysqld-alpine:latest
           imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 3306
-              name: mysql
+            - name: mysql
+              containerPort: 3306
           env:
             - name: MYSQL_ROOT_PASSWORD_FILE
               value: /run/secrets/mariadb/root-password
@@ -74,24 +73,28 @@ spec:
               mountPath: /run/secrets/mariadb
               readOnly: true
             - name: mysql-initdb
-              mountPath: /var/lib/mysql-initdb.d
+              mountPath: /docker-entrypoint-initdb.d
               readOnly: true
           livenessProbe:
             exec:
               command:
                 - sh
                 - -c
-                - mariadb-admin ping -h localhost -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)"
-            initialDelaySeconds: 20
+                - 'pw="$(tr -d "\r\n" < "$MYSQL_ROOT_PASSWORD_FILE")" && MYSQL_PWD="$pw" mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot ping --silent'
+            initialDelaySeconds: 30
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           readinessProbe:
             exec:
               command:
                 - sh
                 - -c
-                - mariadb-admin ping -h localhost -uroot -p"$(cat $MYSQL_ROOT_PASSWORD_FILE)"
-            initialDelaySeconds: 10
+                - 'pw="$(tr -d "\r\n" < "$MYSQL_ROOT_PASSWORD_FILE")" && MYSQL_PWD="$pw" mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot ping --silent'
+            initialDelaySeconds: 15
             periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 6
       volumes:
         - name: mysql-secrets
           secret:
@@ -99,7 +102,7 @@ spec:
         - name: mysql-initdb
           configMap:
             name: mysql-initdb
-            optional: true # Pod still starts cleanly even if the ConfigMap is not created
+            optional: true
   volumeClaimTemplates:
     - metadata:
         name: mysql-data
