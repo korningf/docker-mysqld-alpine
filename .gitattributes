@@ -1,0 +1,21 @@
+# Default: normalize text files to LF on commit
+* text=auto eol=lf
+
+# Explicitly lock build, entrypoint, and management scripts to LF
+Dockerfile* text eol=lf
+*.sh text eol=lf
+
+# Keep YAML and secret-template/doc text files on LF too
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sql text eol=lf
+*.md text eol=lf
+
+# Binary assets
+*.gz binary
+*.tgz binary
+*.tar binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
