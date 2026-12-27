@@ -1,5 +1,42 @@
 services:
   db:
+    image: korningf/docker-mysqld-alpine:latest
+    container_name: mysqld-alpine
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+      MYSQL_DATABASE: myapp
+      MYSQL_USER: appuser
+      MYSQL_PASSWORD_FILE: /run/secrets/db_user_password
+    secrets:
+      - db_root_password
+      - db_user_password
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql-initdb.d:/docker-entrypoint-initdb.d
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'pw="$(tr -d "\r\n" < "$MYSQL_ROOT_PASSWORD_FILE")" && MYSQL_PWD="$pw" mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot ping --silent'
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+secrets:
+  db_root_password:
+    file: ./secrets/root_password.txt
+  db_user_password:
+    file: ./secrets/user_password.txt
+
+volumes:
+  mysql-data:
+    name: mysql-dataservices:
+  db:
     image: docker-mysqld-alpine:latest
     container_name: mysqld-alpine
     restart: unless-stopped
