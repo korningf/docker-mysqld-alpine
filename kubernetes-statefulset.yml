@@ -52,7 +52,7 @@ spec:
         fsGroup: 101
       containers:
         - name: mariadb
-          image: docker-mysqld-alpine:latest
+          image: korningf/docker-mysqld-alpine:latest
           imagePullPolicy: IfNotPresent
           ports:
             - name: mysql
