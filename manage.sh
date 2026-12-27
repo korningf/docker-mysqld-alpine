@@ -61,25 +61,25 @@ usage() {
 Usage: $0 <command>
 
 Image:
-  build         Build ${FULL_IMAGE} locally (detached)
-  dist          Build and push ${FULL_IMAGE} to the registry (detached)
-  clean         Remove loaded ${FULL_IMAGE} (and local alias, detached)
+  build         Build ${FULL_IMAGE} locally
+  dist          Build and push ${FULL_IMAGE} to the registry
+  clean         Remove loaded ${FULL_IMAGE} (and local alias)
 
 Configure:
-  config        Configure service (Docker Secrets / K8S ConfigMap, detached)
-  reset         Remove configured secrets, ConfigMap, volumes, and logs (detached)
+  config        Configure service (Docker Secrets / K8S ConfigMap)
+  reset         Remove configured secrets, ConfigMap, volumes, and logs (when stopped)
 
 Control:
-  up            Configure, Start, and Init the Database stack (detached)
-  down          Gracefully Stop the Database stack (detached)
+  up            Start and Init the Database stack
+  down          Gracefully Stop the Database stack
 
 Operate:
-  init          Rotate/flush existing logs, start the stack, and wait for socket (detached)
-  halt          Drain ingress, fence/flush, and stop the Database stack (detached)
-  start         Start the Database stack via Docker compose (detached)
-  stop          Gracefully flush and Stop the Database stack (detached)
+  init          Rotate/flush existing logs, start the stack, and wait for socket
+  halt          Drain ingress, fence/flush, and stop the Database stack
+  start         Start the Database stack via Docker compose
+  stop          Gracefully flush and Stop the Database stack
   flush         Commit transactions and flush tables/buffers (keeps logs intact)
-  kill          Forcibly kill stack and service, purge orphans (detached)
+  kill          Forcibly kill stack and service, purge orphans
 
 Migrate:
   alter         todo
@@ -91,7 +91,7 @@ Migrate:
 Monitor:
   status        Show container runtime, socket health, role, and background init status
   logs          Follow logs
-  purge         Purge logs (detached)
+  purge         Purge logs
   ping          Check socket health via mariadb-admin / SELECT 1 as MYSQL_USER
   schema        Show the database schema (SHOW TABLES)
   struct        Show the db creation DDL (SHOW CREATE TABLE DDL)
@@ -483,13 +483,6 @@ cmd_purge() {
 # --- Compose ---
 
 cmd_up() {
-    if [ ! -f "${SECRETS_DIR}/mysql_root_password.txt" ] && [ -z "${MYSQL_ROOT_PASSWORD:-}" ] && [ -z "${MYSQL_ROOT_PASSWORD_FILE:-}" ]; then
-        if [ ! -t 0 ]; then
-            echo "Error: Secrets missing and stdin is not a TTY; run './manage.sh config' or set *_FILE." >&2
-            return 1
-        fi
-        cmd_config
-    fi
     cmd_init
 }
 
@@ -596,17 +589,6 @@ cmd_struct() {
 }
 
 SUBCMD="${1:-}"
-case "${SUBCMD}" in
-    build|dist|clean|config|reset|up|down|init|halt|start|stop|kill|purge)
-        if [ "${_MANAGE_DETACHED:-0}" != "1" ]; then
-            mkdir -p "${LOGS_DIR}"
-            _MANAGE_DETACHED=1 nohup "$0" "$@" >> "${MANAGE_LOG_FILE}" 2>&1 </dev/null &
-            echo "Detached '${SUBCMD}' (pid=$!); see ${MANAGE_LOG_FILE} and './manage.sh status'."
-            exit 0
-        fi
-        ;;
-esac
-
 case "${SUBCMD}" in
     build)  build_image ;;
     dist)   dist_image ;;
