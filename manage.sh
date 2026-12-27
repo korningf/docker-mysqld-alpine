@@ -51,8 +51,8 @@ run_container() {
 
     local volume_args=(-v "${VOLUME_NAME}:/var/lib/mysql")
     if [ -d "$(pwd)/mysql-initdb.d" ]; then
-        echo "Mounting $(pwd)/mysql-initdb.d..."
-        volume_args+=(-v "$(pwd)/mysql-initdb.d:/var/lib/mysql-initdb.d")
+        echo "Mounting $(pwd)/mysql-initdb.d -> /docker-entrypoint-initdb.d..."
+        volume_args+=(-v "$(pwd)/mysql-initdb.d:/docker-entrypoint-initdb.d")
     fi
 
     docker run -d \
@@ -64,6 +64,13 @@ run_container() {
         "${volume_args[@]}" \
         -p 3306:3306 \
         "${IMAGE_NAME}:${TAG}"
+
+    sleep 2
+    if ! docker ps --filter "name=^/${CONTAINER_NAME}$" --filter "status=running" --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
+        echo "Error: Container '${CONTAINER_NAME}' exited. Recent logs:" >&2
+        docker logs --tail 50 "${CONTAINER_NAME}" >&2 || true
+        return 1
+    fi
 
     echo "Container '${CONTAINER_NAME}' is running on port 3306."
 }
