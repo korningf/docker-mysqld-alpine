@@ -1,55 +1,51 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: mysql-secrets
+  name: mariadb-secrets
 type: Opaque
 stringData:
-  root-password: "supersecret"
-  user-password: "apppassword"
+  mysql_root_password: "ChangeMe!Root123"
+  mysql_password: "ChangeMe!App123"
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: mysql-initdb
+  name: mariadb-initdb
 data:
   01-init.sql: |
-    CREATE TABLE IF NOT EXISTS healthcheck (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
+    -- Optional SQL init scripts (POSIX lowercase filenames, no spaces)
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: mysqld-alpine
+  name: mariadb
   labels:
-    app: mysqld-alpine
+    app: mariadb
 spec:
   clusterIP: None
-  selector:
-    app: mysqld-alpine
   ports:
     - name: mysql
       port: 3306
       targetPort: mysql
+  selector:
+    app: mariadb
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: mysqld-alpine
+  name: mariadb
 spec:
-  serviceName: mysqld-alpine
+  serviceName: mariadb
   replicas: 1
   selector:
     matchLabels:
-      app: mysqld-alpine
+      app: mariadb
   template:
     metadata:
       labels:
-        app: mysqld-alpine
+        app: mariadb
     spec:
-      securityContext:
-        fsGroup: 101
+      terminationGracePeriodSeconds: 60
       containers:
         - name: mariadb
           image: korningf/docker-mysqld-alpine:latest
@@ -59,55 +55,72 @@ spec:
               containerPort: 3306
           env:
             - name: MYSQL_ROOT_PASSWORD_FILE
-              value: /run/secrets/mariadb/root-password
+              value: /run/secrets/mysql-credentials/mysql_root_password
             - name: MYSQL_DATABASE
-              value: myapp
+              value: appdb
             - name: MYSQL_USER
               value: appuser
             - name: MYSQL_PASSWORD_FILE
-              value: /run/secrets/mariadb/user-password
+              value: /run/secrets/mysql-credentials/mysql_password
           volumeMounts:
-            - name: mysql-data
+            - name: data
               mountPath: /var/lib/mysql
-            - name: mysql-secrets
-              mountPath: /run/secrets/mariadb
-              readOnly: true
-            - name: mysql-initdb
+            - name: initdb
               mountPath: /docker-entrypoint-initdb.d
               readOnly: true
-          livenessProbe:
+            - name: secrets
+              mountPath: /run/secrets/mysql-credentials
+              readOnly: true
+          startupProbe:
             exec:
               command:
-                - sh
-                - -c
-                - 'pw="$(tr -d "\r\n" < "$MYSQL_ROOT_PASSWORD_FILE")" && MYSQL_PWD="$pw" mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot ping --silent'
-            initialDelaySeconds: 30
-            periodSeconds: 10
+                - mariadb-admin
+                - --socket=/run/mysqld/mysqld.sock
+                - ping
+                - --silent
+            initialDelaySeconds: 10
+            periodSeconds: 5
             timeoutSeconds: 5
-            failureThreshold: 6
+            failureThreshold: 36
           readinessProbe:
             exec:
               command:
-                - sh
-                - -c
-                - 'pw="$(tr -d "\r\n" < "$MYSQL_ROOT_PASSWORD_FILE")" && MYSQL_PWD="$pw" mariadb-admin --socket=/run/mysqld/mysqld.sock -uroot ping --silent'
-            initialDelaySeconds: 15
-            periodSeconds: 5
-            timeoutSeconds: 3
-            failureThreshold: 6
+                - mariadb-admin
+                - --socket=/run/mysqld/mysqld.sock
+                - ping
+                - --silent
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command:
+                - mariadb-admin
+                - --socket=/run/mysqld/mysqld.sock
+                - ping
+                - --silent
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
       volumes:
-        - name: mysql-secrets
-          secret:
-            secretName: mysql-secrets
-        - name: mysql-initdb
+        - name: initdb
           configMap:
-            name: mysql-initdb
+            name: mariadb-initdb
             optional: true
+        - name: secrets
+          secret:
+            secretName: mariadb-secrets
+            items:
+              - key: mysql_root_password
+                path: mysql_root_password
+              - key: mysql_password
+                path: mysql_password
   volumeClaimTemplates:
     - metadata:
-        name: mysql-data
+        name: data
       spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 10Gi
+            storage: 20Gi
