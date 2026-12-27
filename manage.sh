@@ -3,7 +3,6 @@ set -euo pipefail
 
 # Configuration
 REGISTRY_USER="${DOCKER_USER:-korningf}"
-
 IMAGE_NAME="docker-mysqld-alpine"
 TAG="${IMAGE_TAG:-latest}"
 FULL_IMAGE="${REGISTRY_USER}/${IMAGE_NAME}:${TAG}"
@@ -11,14 +10,14 @@ FULL_IMAGE="${REGISTRY_USER}/${IMAGE_NAME}:${TAG}"
 CONTAINER_NAME="mysqld-alpine"
 VOLUME_NAME="mysql-data"
 
-MYSQL_ROOT_PASSWORD="mysql-data"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
     cat <<EOF
 Usage: $0 <command>
 
 Commands:
-  build     Build the ${FULL_IMAGE} Docker image locally
+  build     Build ${FULL_IMAGE} locally
   publish   Build and push ${FULL_IMAGE} to the registry
   run       Run ${FULL_IMAGE} locally with default dev credentials
   reset     Stop/remove ${CONTAINER_NAME} and delete ${VOLUME_NAME} volume
@@ -32,12 +31,12 @@ EOF
 
 build_image() {
     echo "Building ${FULL_IMAGE}..."
-    docker build -t "${FULL_IMAGE}" -t "${IMAGE_NAME}:${TAG}" .
+    docker build -t "${FULL_IMAGE}" "${SCRIPT_DIR}"
 }
 
 publish_image() {
-    if [ "${REGISTRY_USER}" = "YOUR_DOCKERHUB_USER" ]; then
-        echo "Error: Set DOCKER_USER or update REGISTRY_USER in $0 before publishing."
+    if [ -z "${REGISTRY_USER}" ]; then
+        echo "Error: DOCKER_USER / REGISTRY_USER cannot be empty." >&2
         exit 1
     fi
     build_image
@@ -46,13 +45,13 @@ publish_image() {
 }
 
 run_container() {
-    echo "Starting ${CONTAINER_NAME} from ${IMAGE_NAME}:${TAG}..."
+    echo "Starting ${CONTAINER_NAME} from ${FULL_IMAGE}..."
     docker rm -f "${CONTAINER_NAME}" 2>/dev/null || true
 
     local volume_args=(-v "${VOLUME_NAME}:/var/lib/mysql")
-    if [ -d "$(pwd)/mysql-initdb.d" ]; then
-        echo "Mounting $(pwd)/mysql-initdb.d -> /docker-entrypoint-initdb.d..."
-        volume_args+=(-v "$(pwd)/mysql-initdb.d:/docker-entrypoint-initdb.d")
+    if [ -d "${SCRIPT_DIR}/mysql-initdb.d" ]; then
+        echo "Mounting ${SCRIPT_DIR}/mysql-initdb.d -> /docker-entrypoint-initdb.d..."
+        volume_args+=(-v "${SCRIPT_DIR}/mysql-initdb.d:/docker-entrypoint-initdb.d")
     fi
 
     docker run -d \
@@ -63,7 +62,7 @@ run_container() {
         -e MYSQL_PASSWORD=apppassword \
         "${volume_args[@]}" \
         -p 3306:3306 \
-        "${IMAGE_NAME}:${TAG}"
+        "${FULL_IMAGE}"
 
     sleep 2
     if ! docker ps --filter "name=^/${CONTAINER_NAME}$" --filter "status=running" --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
@@ -72,7 +71,7 @@ run_container() {
         return 1
     fi
 
-    echo "Container '${CONTAINER_NAME}' is running on port 3306."
+    echo "Container '${CONTAINER_NAME}' (${FULL_IMAGE}) is running on port 3306."
 }
 
 reset_environment() {
