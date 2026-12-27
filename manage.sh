@@ -28,6 +28,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_ARGS=(-f "${SCRIPT_DIR}/${COMPOSE_FILE}")
 [ -n "${LOGS_DIR}" ] || LOGS_DIR="${SCRIPT_DIR}/logs/mariadb"
 [ -n "${SECRETS_DIR}" ] || SECRETS_DIR="${SCRIPT_DIR}/secrets"
+INIT_STATUS_FILE="${LOGS_DIR}/init.status"
+MANAGE_LOG_FILE="${LOGS_DIR}/manage.log"
 
 resolve_role() {
     local target="${1:-${POD_NAME}}"
@@ -59,38 +61,37 @@ usage() {
 Usage: $0 <command>
 
 Image:
-  build         Build ${FULL_IMAGE} locally
-  dist          Build and push ${FULL_IMAGE} to the registry
-  clean         Remove loaded ${FULL_IMAGE} (and local alias)
+  build         Build ${FULL_IMAGE} locally (detached)
+  dist          Build and push ${FULL_IMAGE} to the registry (detached)
+  clean         Remove loaded ${FULL_IMAGE} (and local alias, detached)
 
 Configure:
-  config        Configure service (Docker Secrets / K8S ConfigMap)
-  reset         Remove configured secrets, ConfigMap, volumes, and logs (when stopped)
+  config        Configure service (Docker Secrets / K8S ConfigMap, detached)
+  reset         Remove configured secrets, ConfigMap, volumes, and logs (detached)
 
 Control:
-  up            Configure, Start, and Init the Database stack
-  down          Gracefully Stop the Database stack
+  up            Configure, Start, and Init the Database stack (detached)
+  down          Gracefully Stop the Database stack (detached)
 
 Operate:
-  init          Rotate/flush existing logs, start the stack, and wait for socket
-  halt          Drain ingress, fence/flush, and stop the Database stack
-  start         Start the Database stack via Docker compose
-  stop          Gracefully flush and Stop the Database stack
-  
+  init          Rotate/flush existing logs, start the stack, and wait for socket (detached)
+  halt          Drain ingress, fence/flush, and stop the Database stack (detached)
+  start         Start the Database stack via Docker compose (detached)
+  stop          Gracefully flush and Stop the Database stack (detached)
   flush         Commit transactions and flush tables/buffers (keeps logs intact)
-  kill          Forcibly kill stack and service, purge orphans
+  kill          Forcibly kill stack and service, purge orphans (detached)
 
 Migrate:
   alter         todo
   drain         todo
   load          todo (db load)
   save          todo (db unload)
-  scale         todo  
-  
-Monitor:
-  logs          Follow logs
-  purge         Purge logs
+  scale         todo
 
+Monitor:
+  status        Show container runtime, socket health, role, and background init status
+  logs          Follow logs
+  purge         Purge logs (detached)
   ping          Check socket health via mariadb-admin / SELECT 1 as MYSQL_USER
   schema        Show the database schema (SHOW TABLES)
   struct        Show the db creation DDL (SHOW CREATE TABLE DDL)
@@ -137,6 +138,15 @@ wait_for_socket() {
     return 1
 }
 
+write_init_status() {
+    local state="$1"
+    local cid="$2"
+    mkdir -p "${LOGS_DIR}"
+    printf 'state=%s\ncid=%s\nrole=%s\npod=%s\nupdated=%s\n' \
+        "${state}" "${cid}" "${ROLE}" "${POD_NAME}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        > "${INIT_STATUS_FILE}"
+}
+
 drain_ingress() {
     if [ -n "${INGRESS_DRAIN_CMD}" ]; then
         echo "Draining ingress for ${POD_NAME} (role=${ROLE})..."
@@ -169,6 +179,9 @@ rotate_logs_before_start() {
         ts="$(date +%Y%m%d-%H%M%S)"
         for log_file in "${LOGS_DIR}"/*.log; do
             [ -e "${log_file}" ] || continue
+            case "${log_file}" in
+                "${MANAGE_LOG_FILE}") continue ;;
+            esac
             [ -s "${log_file}" ] || continue
             mv "${log_file}" "${log_file}.${ts}"
             rotated=1
@@ -413,22 +426,31 @@ cmd_init() {
     local cid
     cid="$(compose_container_id)"
     if [ -z "${cid}" ]; then
+        write_init_status "failed" "none"
         echo "Error: Compose service '${SERVICE_NAME}' did not produce a container." >&2
         return 1
     fi
-    wait_for_socket "${cid}" 60
-    run_migrations
-    if [ "${ROLE}" = "primary" ]; then
-        local root_pw
-        root_pw="$(load_secret_var "MYSQL_ROOT_PASSWORD")"
-        if [ -n "${root_pw}" ]; then
-            docker exec -e MYSQL_PWD="${root_pw}" "${cid}" \
-                mariadb --socket="${SOCKET}" -u root -e "SET GLOBAL read_only = OFF;" >/dev/null 2>&1 || true
-        fi
+
+    write_init_status "running" "${cid}"
+    if wait_for_socket "${cid}" 60 &&
+        run_migrations &&
+        if [ "${ROLE}" = "primary" ]; then
+            root_pw="$(load_secret_var "MYSQL_ROOT_PASSWORD")"
+            if [ -n "${root_pw}" ]; then
+                docker exec -e MYSQL_PWD="${root_pw}" "${cid}" \
+                    mariadb --socket="${SOCKET}" -u root -e "SET GLOBAL read_only = OFF;" >/dev/null 2>&1 || true
+            fi
+        fi &&
+        cmd_ping >/dev/null &&
+        admit_ingress
+    then
+        write_init_status "ready" "${cid}"
+        echo "Database service '${SERVICE_NAME}' (${cid}) is ready on ${SOCKET} (role=${ROLE})."
+    else
+        write_init_status "failed" "${cid}"
+        echo "Error: Init failed for '${SERVICE_NAME}' (${cid})." >&2
+        return 1
     fi
-    cmd_ping >/dev/null
-    admit_ingress
-    echo "Database service '${SERVICE_NAME}' (${cid}) is ready on ${SOCKET} (role=${ROLE})."
 }
 
 cmd_kill() {
@@ -444,7 +466,7 @@ cmd_logs() {
 cmd_purge() {
     if [ -d "${LOGS_DIR}" ]; then
         echo "Purging logs in '${LOGS_DIR}'..."
-        rm -rf "${LOGS_DIR}"/*
+        find "${LOGS_DIR}" -mindepth 1 ! -name "$(basename "${MANAGE_LOG_FILE}")" -exec rm -rf {} +
     fi
 
     local cid
@@ -462,6 +484,10 @@ cmd_purge() {
 
 cmd_up() {
     if [ ! -f "${SECRETS_DIR}/mysql_root_password.txt" ] && [ -z "${MYSQL_ROOT_PASSWORD:-}" ] && [ -z "${MYSQL_ROOT_PASSWORD_FILE:-}" ]; then
+        if [ ! -t 0 ]; then
+            echo "Error: Secrets missing and stdin is not a TTY; run './manage.sh config' or set *_FILE." >&2
+            return 1
+        fi
         cmd_config
     fi
     cmd_init
@@ -490,6 +516,32 @@ run_app_sql() {
     else
         docker exec "${cid}" \
             mariadb --socket="${SOCKET}" -u "${db_user}" ${db_name:+-D "${db_name}"} ${extra_flags} -e "${sql}"
+    fi
+}
+
+cmd_status() {
+    local cid running socket_ok health_state
+    cid="$(target_container)"
+    running="no"
+    socket_ok="no"
+    health_state="none"
+
+    if is_running "${cid}"; then
+        running="yes"
+        health_state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${cid}" 2>/dev/null || echo "none")"
+        if docker exec "${cid}" mariadb-admin --socket="${SOCKET}" ping --silent >/dev/null 2>&1; then
+            socket_ok="yes"
+        fi
+    fi
+
+    echo "service=${SERVICE_NAME} container=${cid} pod=${POD_NAME} role=${ROLE}"
+    echo "running=${running} health=${health_state} socket=${socket_ok}"
+
+    if [ -f "${INIT_STATUS_FILE}" ]; then
+        echo "--- init.status ---"
+        cat "${INIT_STATUS_FILE}"
+    else
+        echo "init_status=none"
     fi
 }
 
@@ -543,14 +595,24 @@ cmd_struct() {
     done <<< "${tables}"
 }
 
-case "${1:-}" in
+SUBCMD="${1:-}"
+case "${SUBCMD}" in
+    build|dist|clean|config|reset|up|down|init|halt|start|stop|kill|purge)
+        if [ "${_MANAGE_DETACHED:-0}" != "1" ]; then
+            mkdir -p "${LOGS_DIR}"
+            _MANAGE_DETACHED=1 nohup "$0" "$@" >> "${MANAGE_LOG_FILE}" 2>&1 </dev/null &
+            echo "Detached '${SUBCMD}' (pid=$!); see ${MANAGE_LOG_FILE} and './manage.sh status'."
+            exit 0
+        fi
+        ;;
+esac
+
+case "${SUBCMD}" in
     build)  build_image ;;
     dist)   dist_image ;;
     clean)  clean_image ;;
-    
     config) cmd_config ;;
     reset)  cmd_reset ;;
-    
     up)     cmd_up ;;
     down)   cmd_down ;;
     init)   cmd_init ;;
@@ -559,9 +621,9 @@ case "${1:-}" in
     stop)   cmd_stop ;;
     flush)  cmd_flush ;;
     kill)   cmd_kill ;;
-    
+    status) cmd_status ;;
     logs)   cmd_logs ;;
-    purge)  cmd_purge ;;    
+    purge)  cmd_purge ;;
     ping)   cmd_ping ;;
     schema) cmd_schema ;;
     struct) cmd_struct ;;
